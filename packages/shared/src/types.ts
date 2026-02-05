@@ -14,6 +14,74 @@ export type Faction = {
   colorHex?: string;
 };
 
+export type GeneralId = string;
+
+export type GeneralAffiliation = 'GOVERNMENT' | 'OUTLAW' | 'WANDERER';
+
+export type GeneralStatus =
+  | 'Official'
+  | 'Magistrate'
+  | 'Minister'
+  | 'Outlaw'
+  | 'GoodFellow'
+  | 'ElderBrother'
+  | 'YoungerBrother'
+  | 'Chieftain'
+  | 'Scholar'
+  | 'Doctor'
+  | 'Richman'
+  | 'Merchant'
+  | 'Trader'
+  | 'Wizard'
+  | 'Hunter'
+  | 'Fisherman'
+  | 'Artisan'
+  | 'Innkeeper'
+  | 'Master'
+  | 'Laborer'
+  | 'Wrestler'
+  | 'Courtesan'
+  | 'Entertainer'
+  | 'Lady'
+  | 'Exile'
+  | 'YoungMaster'
+  | 'Priest'
+  | 'Bully'
+  | 'Prisoner'
+  | 'Criminal';
+
+export type Gender = 'M' | 'F';
+
+export type GeneralStats = {
+  stamina: number;
+  staminaMax: number;
+  strength: number;
+  strengthExp: number;
+  skill: number;
+  skillExp: number;
+  intellect: number;
+  intellectExp: number;
+  righteousness: number;
+  benevolence: number;
+  courage: number;
+  shipCount: number;
+  swimSkill: number;
+  popularity?: number;
+};
+
+export type General = {
+  id: GeneralId;
+  nameKo: string;
+  affiliation: GeneralAffiliation;
+  status: GeneralStatus;
+  age: number;
+  gender: Gender;
+  loyalty: number;
+  soldiers: number;
+  stats: GeneralStats;
+  tags?: string[];
+};
+
 export type Scenario = {
   id: ScenarioId;
   year: number;
@@ -71,7 +139,8 @@ export type ProvinceId =
   | 'P45'
   | 'P46'
   | 'P47'
-  | 'P48';
+  | 'P48'
+  | 'P49';
 
 export type ProvinceState = {
   id: ProvinceId;

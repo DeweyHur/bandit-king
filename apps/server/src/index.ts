@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'node:http';
+import path from 'node:path';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import { nanoid } from 'nanoid';
@@ -18,7 +19,11 @@ import type {
 import {
   createInitialGameState,
   createInitialPlayerState,
+  createInitialProvincesFromCities,
   DEFAULT_SCENARIO_ID,
+  buildAdjacencyMap,
+  loadAdjacencyFromCsvFile,
+  loadCitiesFromCsvFile,
   PROVINCE_IDS,
   SCENARIO_IDS,
   resolveStrategyTurn,
@@ -94,6 +99,17 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
 const roomsByCode = new Map<RoomCode, Room>();
 const roomCodeByClientId = new Map<ClientId, RoomCode>();
 
+const dataRoot = path.resolve(process.cwd(), '..', 'web', 'public');
+const citiesCsvPath = path.join(dataRoot, 'cities.csv');
+const adjacencyCsvPath = path.join(dataRoot, 'adjecency.csv');
+
+const [citiesRows, adjacencyRows] = await Promise.all([
+  loadCitiesFromCsvFile(citiesCsvPath),
+  loadAdjacencyFromCsvFile(adjacencyCsvPath)
+]);
+
+const adjacencyMap = buildAdjacencyMap(adjacencyRows);
+
 function makeRoomCode(): RoomCode {
   // Short readable code.
   return nanoid(6).toUpperCase();
@@ -146,7 +162,7 @@ function resolveTurnNow(room: Room) {
   const nowMs = Date.now();
   const { state, submitted } = room.game;
 
-  const res = resolveStrategyTurn({ state, submitted, nowMs });
+  const res = resolveStrategyTurn({ state, submitted, nowMs, adjacency: adjacencyMap });
   room.game.submitted = {};
   room.game.lastEvents = res.events;
 
@@ -339,7 +355,8 @@ io.on('connection', (socket) => {
 
     const nowMs = Date.now();
     const players = [...room.players.values()].map((p) => createInitialPlayerState(p.playerId, p.name));
-    const state = createInitialGameState(players, nowMs);
+    const provinces = createInitialProvincesFromCities(citiesRows);
+    const state = createInitialGameState(players, nowMs, { provinces });
 
     room.game = {
       state,
@@ -359,10 +376,11 @@ io.on('connection', (socket) => {
     const parsed = SubmitActionPayload.safeParse(payload);
     if (!parsed.success) return cb({ ok: false, message: '요청이 올바르지 않습니다.' });
 
-    room.game.submitted[clientId] = parsed.data.action;
+    const action = parsed.data.action as StrategyAction;
+    room.game.submitted[clientId] = action;
     io.to(room.roomCode).emit('gameUpdated', {
       state: room.game.state,
-      events: [{ type: 'ACTION_SUBMITTED', playerId: clientId, action: parsed.data.action }]
+      events: [{ type: 'ACTION_SUBMITTED', playerId: clientId, action }]
     });
 
     if (allActivePlayersSubmitted(room)) {

@@ -1,4 +1,5 @@
 import type { ProvinceId, ProvinceState } from './types.js';
+import type { CityRow } from './cities.js';
 
 export type ProvinceInfo = {
   id: ProvinceId;
@@ -60,7 +61,8 @@ const PROVINCE_BASE = [
   { number: 45, nameKo: '강주', nameHan: '江州' },
   { number: 46, nameKo: '홍주', nameHan: '洪州' },
   { number: 47, nameKo: '서주', nameHan: '舒州' },
-  { number: 48, nameKo: '요주', nameHan: '饒州' }
+  { number: 48, nameKo: '요주', nameHan: '饒州' },
+  { number: 49, nameKo: '흡주', nameHan: '歙州' }
 ];
 
 export const PROVINCES: ReadonlyArray<ProvinceInfo> = PROVINCE_BASE.map((p) => {
@@ -84,6 +86,35 @@ export const STARTING_PROVINCES: ReadonlyArray<ProvinceId> = ['P01', 'P02', 'P03
 export function createInitialProvinces(): Record<ProvinceId, ProvinceState> {
   const provinces: Partial<Record<ProvinceId, ProvinceState>> = {};
   for (const p of PROVINCES) {
+    provinces[p.id] = {
+      id: p.id,
+      number: p.number,
+      nameKo: p.nameKo,
+      nameHan: p.nameHan,
+      weaponShop: p.weaponShop,
+      shipyard: p.shipyard
+    };
+  }
+  return provinces as Record<ProvinceId, ProvinceState>;
+}
+
+export function createProvincesFromCities(cities: CityRow[]): ReadonlyArray<ProvinceInfo> {
+  return cities.map((city) => {
+    const id = `P${String(city.number).padStart(2, '0')}` as ProvinceId;
+    return {
+      id,
+      number: city.number,
+      nameKo: city.nameKo,
+      nameHan: city.nameHan,
+      weaponShop: city.weaponShop,
+      shipyard: city.shipyard
+    } satisfies ProvinceInfo;
+  });
+}
+
+export function createInitialProvincesFromCities(cities: CityRow[]): Record<ProvinceId, ProvinceState> {
+  const provinces: Partial<Record<ProvinceId, ProvinceState>> = {};
+  for (const p of createProvincesFromCities(cities)) {
     provinces[p.id] = {
       id: p.id,
       number: p.number,

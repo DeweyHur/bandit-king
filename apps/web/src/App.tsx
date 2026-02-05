@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { GameEvent, GameState, ProvinceId, RoomSnapshot, StrategyAction } from '@bk/shared';
-import { DEFAULT_SCENARIO_ID, KAIFENG_PROVINCE_ID, PROVINCES, SCENARIOS, STARTING_PROVINCES, getScenario } from '@bk/shared';
+import type { AdjacencyMap, GameEvent, GameState, ProvinceId, RoomSnapshot, StrategyAction } from '@bk/shared';
+import {
+  DEFAULT_SCENARIO_ID,
+  KAIFENG_PROVINCE_ID,
+  PROVINCES,
+  SCENARIOS,
+  STARTING_PROVINCES,
+  buildAdjacencyMap,
+  getScenario,
+  parseAdjacencyCsv
+} from '@bk/shared';
 import './App.css';
 import { createSocket } from './lib/socket';
 
@@ -29,10 +38,29 @@ function App() {
 
   const [action, setAction] = useState<StrategyAction>({ type: 'REST' });
   const scenario = useMemo(() => getScenario(room?.scenarioId ?? DEFAULT_SCENARIO_ID), [room?.scenarioId]);
+  const [adjacency, setAdjacency] = useState<AdjacencyMap | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 250);
     return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/adjecency.csv')
+      .then((res) => res.text())
+      .then((csv) => {
+        if (!active) return;
+        const rows = parseAdjacencyCsv(csv);
+        setAdjacency(buildAdjacencyMap(rows));
+      })
+      .catch(() => {
+        if (!active) return;
+        setAdjacency(null);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -98,6 +126,23 @@ function App() {
 
   const timerLeft = game ? formatMsLeft(game.timerEndsAtMs - nowMs) : null;
   const winnerId = game?.kaifengDefeatedBy;
+
+  const expandCandidates = useMemo(() => {
+    if (!game || !adjacency) return PROVINCES.map((p) => p.id);
+    const owned = Object.values(game.provinces)
+      .filter((p) => p.ownerId === myClientId)
+      .map((p) => p.id);
+
+    if (owned.length === 0) return PROVINCES.map((p) => p.id);
+
+    const candidateSet = new Set<ProvinceId>();
+    for (const ownedId of owned) {
+      const neighbors = adjacency[ownedId] ?? [];
+      for (const neighbor of neighbors) candidateSet.add(neighbor);
+    }
+
+    return PROVINCES.map((p) => p.id).filter((id) => candidateSet.has(id));
+  }, [adjacency, game, myClientId]);
 
   async function createRoom() {
     setError(null);
@@ -304,8 +349,9 @@ function App() {
                 >
                   {PROVINCES.map((p) => {
                     const province = game.provinces[p.id];
+                    const selectable = expandCandidates.includes(p.id);
                     return (
-                      <option key={p.id} value={p.id}>
+                      <option key={p.id} value={p.id} disabled={!selectable}>
                         {p.number}. {p.nameKo}
                         {p.id === KAIFENG_PROVINCE_ID ? ' (인기도 250+ 필요)' : ''}
                         {province?.ownerId ? ` - 점령됨` : ' - 중립'}

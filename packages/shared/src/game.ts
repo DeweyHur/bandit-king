@@ -1,9 +1,10 @@
 import type { GameEvent, GameState, PlayerId, PlayerState, StrategyAction } from './types.js';
-import type { ProvinceId } from './types.js';
+import type { ProvinceId, ProvinceState } from './types.js';
+import type { AdjacencyMap } from './adjacency.js';
 import { createInitialProvinces, KAIFENG_PROVINCE_ID, PROVINCES, STARTING_PROVINCES } from './map.js';
 import { mulberry32 } from './rng.js';
 
-export const TURN_DURATION_MS = 30_000;
+export const TURN_DURATION_MS = 600_000;
 
 export function createInitialPlayerState(id: PlayerId, name: string): PlayerState {
   return {
@@ -16,12 +17,16 @@ export function createInitialPlayerState(id: PlayerId, name: string): PlayerStat
   };
 }
 
-export function createInitialGameState(players: PlayerState[], nowMs: number): GameState {
+export function createInitialGameState(
+  players: PlayerState[],
+  nowMs: number,
+  options?: { provinces?: Record<ProvinceId, ProvinceState> }
+): GameState {
   const timerEndsAtMs = nowMs + TURN_DURATION_MS;
   const playerMap: Record<PlayerId, PlayerState> = {};
   for (const p of players) playerMap[p.id] = p;
 
-  const provinces = createInitialProvinces();
+  const provinces = options?.provinces ?? createInitialProvinces();
   // Assign one starting province per player (up to 4 players).
   const sortedPlayers = [...players].sort((a, b) => a.id.localeCompare(b.id));
   for (let i = 0; i < sortedPlayers.length; i++) {
@@ -49,8 +54,9 @@ export function resolveStrategyTurn(params: {
   state: GameState;
   submitted: Record<PlayerId, StrategyAction | undefined>;
   nowMs: number;
+  adjacency?: AdjacencyMap;
 }): { state: GameState; events: GameEvent[] } {
-  const { state, submitted, nowMs } = params;
+  const { state, submitted, nowMs, adjacency } = params;
   const events: GameEvent[] = [];
 
   const playerIds = Object.keys(state.players).sort();
@@ -105,6 +111,10 @@ export function resolveStrategyTurn(params: {
       }
       case 'EXPAND': {
         const target = action.targetProvinceId ?? STARTING_PROVINCES[0];
+
+        if (adjacency && !isAdjacentToOwned({ playerId, target, state, adjacency })) {
+          break;
+        }
 
         // Expansion consumes resources.
         const costGold = 5;
@@ -183,4 +193,22 @@ export function resolveStrategyTurn(params: {
 
   events.push({ type: 'TURN_RESOLVED', turnNumber: state.turnNumber });
   return { state, events };
+}
+
+function isAdjacentToOwned(params: {
+  playerId: PlayerId;
+  target: ProvinceId;
+  state: GameState;
+  adjacency: AdjacencyMap;
+}): boolean {
+  const { playerId, target, state, adjacency } = params;
+  const neighbors = adjacency[target] ?? [];
+  if (neighbors.length === 0) return false;
+
+  for (const province of Object.values(state.provinces)) {
+    if (province.ownerId !== playerId) continue;
+    if (neighbors.includes(province.id)) return true;
+  }
+
+  return false;
 }
