@@ -1,0 +1,320 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { GameEvent, GameState, ProvinceId, RoomSnapshot, StrategyAction } from '@bk/shared';
+import './App.css';
+import { createSocket } from './lib/socket';
+
+type View = 'home' | 'lobby' | 'game';
+
+function formatMsLeft(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${s}s`;
+}
+
+function App() {
+  const serverUrl = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3001';
+  const socket = useMemo(() => createSocket({ serverUrl }), [serverUrl]);
+
+  const [connected, setConnected] = useState(socket.connected);
+  const [connectionHint, setConnectionHint] = useState<string | null>(null);
+
+  const [view, setView] = useState<View>('home');
+  const [name, setName] = useState('');
+  const [roomCode, setRoomCode] = useState('');
+  const [room, setRoom] = useState<RoomSnapshot | null>(null);
+  const [game, setGame] = useState<GameState | null>(null);
+  const [eventLog, setEventLog] = useState<GameEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const [action, setAction] = useState<StrategyAction>({ type: 'REST' });
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    function onRoomUpdated(payload: RoomSnapshot) {
+      setRoom(payload);
+      if (payload.phase === 'lobby') setView('lobby');
+      if (payload.phase === 'in_game') setView('game');
+    }
+
+    function onGameUpdated(payload: { state: GameState; events: GameEvent[] }) {
+      setGame(payload.state);
+      if (payload.events?.length) {
+        setEventLog((prev) => [...payload.events, ...prev].slice(0, 50));
+      }
+      setView(payload.state.kaifengDefeatedBy ? 'game' : 'game');
+    }
+
+    function onErrorMessage(message: string) {
+      setError(message);
+      setTimeout(() => setError(null), 3000);
+    }
+
+    function onConnect() {
+      setConnected(true);
+      setConnectionHint(null);
+    }
+
+    function onDisconnect(reason: string) {
+      setConnected(false);
+      setConnectionHint(`disconnect: ${reason}`);
+    }
+
+    function onConnectError(err: Error) {
+      setConnected(false);
+      setConnectionHint(`connect_error: ${err.message}`);
+    }
+
+    socket.on('roomUpdated', onRoomUpdated);
+    socket.on('gameUpdated', onGameUpdated);
+    socket.on('errorMessage', onErrorMessage);
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+
+    return () => {
+      socket.off('roomUpdated', onRoomUpdated);
+      socket.off('gameUpdated', onGameUpdated);
+      socket.off('errorMessage', onErrorMessage);
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
+      socket.disconnect();
+    };
+  }, [socket]);
+
+  const myClientId = useMemo(() => {
+    // Same key as in getOrCreateClientId(). Kept local here to avoid re-import.
+    return localStorage.getItem('bk_client_id') ?? '';
+  }, []);
+
+  const me = room?.players.find((p) => p.id === myClientId) ?? null;
+  const isHost = !!me?.isHost;
+
+  const timerLeft = game ? formatMsLeft(game.timerEndsAtMs - nowMs) : null;
+  const winnerId = game?.kaifengDefeatedBy;
+
+  async function createRoom() {
+    setError(null);
+    if (!connected) return setError('서버에 연결되지 않았어요. 잠시 후 다시 시도해 주세요.');
+    if (!name.trim()) return setError('이름을 입력해 주세요.');
+
+    socket.emit('createRoom', { name: name.trim() }, (res) => {
+      if (res.ok) {
+        setRoomCode(res.roomCode);
+        setView('lobby');
+      } else {
+        setError(res.message);
+      }
+    });
+  }
+
+  async function joinRoom() {
+    setError(null);
+    if (!connected) return setError('서버에 연결되지 않았어요. 잠시 후 다시 시도해 주세요.');
+    if (!name.trim()) return setError('이름을 입력해 주세요.');
+    if (!roomCode.trim()) return setError('방 코드를 입력해 주세요.');
+
+    socket.emit('joinRoom', { roomCode: roomCode.trim().toUpperCase(), name: name.trim() }, (res) => {
+      if (res.ok) {
+        setView('lobby');
+      } else {
+        setError(res.message);
+      }
+    });
+  }
+
+  function leaveRoom() {
+    socket.emit('leaveRoom', () => {
+      setRoom(null);
+      setGame(null);
+      setEventLog([]);
+      setView('home');
+    });
+  }
+
+  function submitAction() {
+    if (!connected) return setError('서버에 연결되지 않았어요.');
+    socket.emit('submitStrategyAction', { action }, (res) => {
+      if (!res.ok) setError(res.message);
+    });
+  }
+
+  function reconnectNow() {
+    setError(null);
+    setConnectionHint(null);
+    socket.connect();
+  }
+
+  return (
+    <div className="page">
+      <header className="topbar">
+        <div className="title">수호전: 천명의 맹세 (MVP)</div>
+        <div className="right">
+          <span className={connected ? '' : 'muted'}>{connected ? '연결됨' : '연결 끊김'}</span>
+          <span className="muted">서버:</span> <span>{serverUrl}</span>
+          {!connected ? (
+            <button className="secondary" onClick={reconnectNow} style={{ marginLeft: 8 }}>
+              재연결
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {!connected && connectionHint ? <div className="toast">{connectionHint}</div> : null}
+
+      {error ? <div className="toast">{error}</div> : null}
+
+      {view === 'home' ? (
+        <main className="card">
+          <h1>실시간 턴제 FFA</h1>
+          <p className="muted">2–4인. 개봉부(고구)를 먼저 무찌르면 승리.</p>
+
+          <label>
+            이름
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+          </label>
+
+          <div className="row">
+            <button onClick={createRoom}>
+              방 만들기
+            </button>
+            <span className="muted">or</span>
+            <input
+              value={roomCode}
+              onChange={(e) => setRoomCode(e.target.value)}
+              placeholder="ROOMCODE"
+            />
+            <button onClick={joinRoom}>
+              참가
+            </button>
+          </div>
+        </main>
+      ) : null}
+
+      {view === 'lobby' && room ? (
+        <main className="card">
+          <div className="row space">
+            <h2>방 코드: {room.roomCode}</h2>
+            <button className="secondary" onClick={leaveRoom}>
+              나가기
+            </button>
+          </div>
+
+          <h3>플레이어</h3>
+          <ul className="list">
+            {room.players.map((p) => (
+              <li key={p.id}>
+                <span className={p.connected ? '' : 'muted'}>
+                  {p.name} {p.isHost ? '(방장)' : ''}
+                </span>
+                <span className={p.ready ? 'pill ready' : 'pill'}>{p.ready ? '준비완료' : '대기중'}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="row">
+            <button onClick={() => socket.emit('toggleReady')}>{me?.ready ? '준비해제' : '준비'}</button>
+            {isHost ? (
+              <button className="primary" onClick={() => socket.emit('startGame')}>
+                시작
+              </button>
+            ) : null}
+          </div>
+        </main>
+      ) : null}
+
+      {view === 'game' && room && game ? (
+        <main className="grid">
+          <section className="card">
+            <div className="row space">
+              <h2>{game.turnNumber}월</h2>
+              <div className="muted">남은 시간: {timerLeft}</div>
+            </div>
+
+            {winnerId ? (
+              <div className="winner">
+                승리: {room.players.find((p) => p.id === winnerId)?.name ?? winnerId}
+              </div>
+            ) : null}
+
+            <h3>이번 달 명령</h3>
+            <div className="row">
+              <select
+                value={action.type}
+                onChange={(e) => {
+                  const type = e.target.value as StrategyAction['type'];
+                  setAction(type === 'EXPAND' ? { type, targetProvinceId: 'YUNZHOU' } : { type });
+                }}
+              >
+                <option value="REST">휴양</option>
+                <option value="DEVELOP">개발</option>
+                <option value="HUNT">사냥</option>
+                <option value="EXPAND">확장</option>
+              </select>
+
+              {action.type === 'EXPAND' ? (
+                <select
+                  value={action.targetProvinceId ?? 'YUNZHOU'}
+                  onChange={(e) => setAction({ type: 'EXPAND', targetProvinceId: e.target.value as ProvinceId })}
+                >
+                  {Object.values(game.provinces).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nameKo}
+                      {p.id === 'KAIFENG' ? ' (인기도 250+ 필요)' : ''}
+                      {p.ownerId ? ` - 점령됨` : ' - 중립'}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              <button className="primary" onClick={submitAction} disabled={!!winnerId}>
+                제출
+              </button>
+
+              <button className="secondary" onClick={leaveRoom}>
+                나가기
+              </button>
+            </div>
+
+            <h3>플레이어 상태</h3>
+            <div className="table">
+              <div className="thead">
+                <div>이름</div>
+                <div>금</div>
+                <div>식량</div>
+                <div>지지도</div>
+                <div>인기도</div>
+              </div>
+              {Object.values(game.players).map((p) => (
+                <div className="trow" key={p.id}>
+                  <div>{p.name}</div>
+                  <div>{p.gold}</div>
+                  <div>{p.food}</div>
+                  <div>{p.support}</div>
+                  <div>{p.popularity}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card">
+            <h3>로그</h3>
+            <ul className="log">
+              {eventLog.map((e, idx) => (
+                <li key={idx}>
+                  <code>{JSON.stringify(e)}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </main>
+      ) : null}
+    </div>
+  );
+}
+
+export default App;
