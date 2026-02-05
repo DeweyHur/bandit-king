@@ -144,6 +144,8 @@ function App() {
     return PROVINCES.map((p) => p.id).filter((id) => candidateSet.has(id));
   }, [adjacency, game, myClientId]);
 
+  const defaultExpandTarget = expandCandidates[0] ?? STARTING_PROVINCES[0];
+
   async function createRoom() {
     setError(null);
     if (!connected) return setError('서버에 연결되지 않았어요. 잠시 후 다시 시도해 주세요.');
@@ -194,6 +196,13 @@ function App() {
     setError(null);
     setConnectionHint(null);
     socket.connect();
+  }
+
+  function selectHero(heroId: string) {
+    if (!connected) return setError('서버에 연결되지 않았어요.');
+    socket.emit('selectHero', { heroId }, (res) => {
+      if (!res.ok) setError(res.message);
+    });
   }
 
   return (
@@ -297,7 +306,31 @@ function App() {
                 <span className={p.connected ? '' : 'muted'}>
                   {p.name} {p.isHost ? '(방장)' : ''}
                 </span>
+                <span className="pill">
+                  {p.heroId ? scenario.factions.find((f) => f.id === p.heroId)?.nameKo ?? '알 수 없음' : '영웅 미선택'}
+                </span>
                 <span className={p.ready ? 'pill ready' : 'pill'}>{p.ready ? '준비완료' : '대기중'}</span>
+                {p.id === myClientId ? (
+                  <select
+                    value={p.heroId ?? ''}
+                    onChange={(e) => selectHero(e.target.value)}
+                    style={{ marginLeft: 8 }}
+                  >
+                    <option value="" disabled>
+                      영웅 선택
+                    </option>
+                    {scenario.factions
+                      .filter((f) => f.playable)
+                      .map((f) => {
+                        const takenByOther = room.players.some((rp) => rp.heroId === f.id && rp.id !== myClientId);
+                        return (
+                          <option key={f.id} value={f.id} disabled={takenByOther}>
+                            {f.nameKo} {takenByOther ? '(선택됨)' : ''}
+                          </option>
+                        );
+                      })}
+                  </select>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -333,7 +366,7 @@ function App() {
                 value={action.type}
                 onChange={(e) => {
                   const type = e.target.value as StrategyAction['type'];
-                  setAction(type === 'EXPAND' ? { type, targetProvinceId: STARTING_PROVINCES[0] } : { type });
+                  setAction(type === 'EXPAND' ? { type, targetProvinceId: defaultExpandTarget } : { type });
                 }}
               >
                 <option value="REST">휴양</option>
@@ -344,7 +377,7 @@ function App() {
 
               {action.type === 'EXPAND' ? (
                 <select
-                  value={action.targetProvinceId ?? STARTING_PROVINCES[0]}
+                  value={action.targetProvinceId ?? defaultExpandTarget}
                   onChange={(e) => setAction({ type: 'EXPAND', targetProvinceId: e.target.value as ProvinceId })}
                 >
                   {PROVINCES.map((p) => {
@@ -374,6 +407,7 @@ function App() {
             <div className="table">
               <div className="thead">
                 <div>이름</div>
+                <div>영웅</div>
                 <div>금</div>
                 <div>식량</div>
                 <div>지지도</div>
@@ -382,6 +416,7 @@ function App() {
               {Object.values(game.players).map((p) => (
                 <div className="trow" key={p.id}>
                   <div>{p.name}</div>
+                  <div>{p.heroNameKo ?? '미지정'}</div>
                   <div>{p.gold}</div>
                   <div>{p.food}</div>
                   <div>{p.support}</div>

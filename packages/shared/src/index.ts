@@ -6,3 +6,4 @@ export * from './scenarios.js';
 export * from './generals.js';
 export * from './cities.js';
 export * from './adjacency.js';
+export * from './locations.js';

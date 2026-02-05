@@ -163,6 +163,8 @@ export type StrategyAction = {
 export type PlayerState = {
   id: PlayerId;
   name: string;
+  heroId?: FactionId;
+  heroNameKo?: string;
   gold: number;
   food: number;
   popularity: number;
@@ -203,6 +205,7 @@ export type ClientToServerEvents = {
   leaveRoom: (cb?: () => void) => void;
   toggleReady: () => void;
   setScenario: (payload: { scenarioId: ScenarioId }, cb?: (res: { ok: true } | { ok: false; message: string }) => void) => void;
+  selectHero: (payload: { heroId: FactionId }, cb?: (res: { ok: true } | { ok: false; message: string }) => void) => void;
   startGame: () => void;
   submitStrategyAction: (payload: { action: StrategyAction }, cb: (res: { ok: true } | { ok: false; message: string }) => void) => void;
 };
@@ -213,6 +216,7 @@ export type RoomPlayerSnapshot = {
   ready: boolean;
   connected: boolean;
   isHost: boolean;
+  heroId?: FactionId;
 };
 
 export type RoomSnapshot = {

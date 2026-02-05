@@ -22,8 +22,10 @@ import {
   createInitialProvincesFromCities,
   DEFAULT_SCENARIO_ID,
   buildAdjacencyMap,
+  getScenario,
   loadAdjacencyFromCsvFile,
   loadCitiesFromCsvFile,
+  loadScenario1HeroLocationsFromCsvFile,
   PROVINCE_IDS,
   SCENARIO_IDS,
   resolveStrategyTurn,
@@ -38,6 +40,7 @@ type RoomPlayer = {
   ready: boolean;
   connected: boolean;
   socketId?: string;
+  heroId?: string;
 };
 
 type Room = {
@@ -102,10 +105,12 @@ const roomCodeByClientId = new Map<ClientId, RoomCode>();
 const dataRoot = path.resolve(process.cwd(), '..', 'web', 'public');
 const citiesCsvPath = path.join(dataRoot, 'cities.csv');
 const adjacencyCsvPath = path.join(dataRoot, 'adjecency.csv');
+const scenario1LocationsCsvPath = path.join(dataRoot, 's1locations.csv');
 
-const [citiesRows, adjacencyRows] = await Promise.all([
+const [citiesRows, adjacencyRows, scenario1HeroLocations] = await Promise.all([
   loadCitiesFromCsvFile(citiesCsvPath),
-  loadAdjacencyFromCsvFile(adjacencyCsvPath)
+  loadAdjacencyFromCsvFile(adjacencyCsvPath),
+  loadScenario1HeroLocationsFromCsvFile(scenario1LocationsCsvPath)
 ]);
 
 const adjacencyMap = buildAdjacencyMap(adjacencyRows);
@@ -121,7 +126,8 @@ function getRoomSnapshot(room: Room): RoomSnapshot {
     name: p.name,
     ready: p.ready,
     connected: p.connected,
-    isHost: p.playerId === room.hostPlayerId
+    isHost: p.playerId === room.hostPlayerId,
+    heroId: p.heroId
   }));
 
   return {
@@ -328,6 +334,31 @@ io.on('connection', (socket) => {
     if (!parsed.success) return cb?.({ ok: false, message: '요청이 올바르지 않습니다.' });
 
     room.scenarioId = parsed.data.scenarioId as ScenarioId;
+    for (const player of room.players.values()) {
+      player.heroId = undefined;
+    }
+    broadcastRoom(room);
+    cb?.({ ok: true });
+  });
+
+  socket.on('selectHero', (payload, cb) => {
+    const room = currentRoom();
+    if (!room || room.phase !== 'lobby') return cb?.({ ok: false, message: '게임 시작 전만 선택할 수 있어요.' });
+
+    const parsed = z.object({ heroId: z.string().min(1) }).safeParse(payload);
+    if (!parsed.success) return cb?.({ ok: false, message: '요청이 올바르지 않습니다.' });
+
+    const player = room.players.get(clientId);
+    if (!player) return cb?.({ ok: false, message: '플레이어를 찾지 못했어요.' });
+
+    const scenario = getScenario(room.scenarioId);
+    const faction = scenario.factions.find((f) => f.id === parsed.data.heroId);
+    if (!faction || !faction.playable) return cb?.({ ok: false, message: '플레이 가능한 영웅이 아니에요.' });
+
+    const alreadyTaken = [...room.players.values()].some((p) => p.heroId === parsed.data.heroId && p.playerId !== clientId);
+    if (alreadyTaken) return cb?.({ ok: false, message: '이미 선택된 영웅이에요.' });
+
+    player.heroId = parsed.data.heroId;
     broadcastRoom(room);
     cb?.({ ok: true });
   });
@@ -351,12 +382,73 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const scenario = getScenario(room.scenarioId);
+    const startingProvinceByPlayerId: Record<ClientId, (typeof PROVINCE_IDS)[number]> = {};
+    const takenHeroes = new Set<string>();
+    const takenProvinces = new Set<string>();
+
+    for (const player of room.players.values()) {
+      if (!player.heroId) {
+        socket.emit('errorMessage', '모든 플레이어가 영웅을 선택해야 해요.');
+        return;
+      }
+
+      if (takenHeroes.has(player.heroId)) {
+        socket.emit('errorMessage', '중복된 영웅 선택이 있습니다.');
+        return;
+      }
+
+      const faction = scenario.factions.find((f) => f.id === player.heroId);
+      if (!faction || !faction.playable) {
+        socket.emit('errorMessage', '플레이 가능한 영웅만 선택할 수 있어요.');
+        return;
+      }
+
+      takenHeroes.add(player.heroId);
+
+      let provinceNumber: number | undefined;
+      if (room.scenarioId === 'SCENARIO_1101') {
+        provinceNumber = scenario1HeroLocations[faction.nameKo];
+      }
+
+      if (!provinceNumber) {
+        provinceNumber = faction.provinceNumbers?.[0];
+      }
+
+      if (!provinceNumber) {
+        socket.emit('errorMessage', `${faction.nameKo}의 시작 위치를 찾지 못했어요.`);
+        return;
+      }
+
+      const provinceId = `P${String(provinceNumber).padStart(2, '0')}` as (typeof PROVINCE_IDS)[number];
+      if (!PROVINCE_IDS.includes(provinceId)) {
+        socket.emit('errorMessage', `${faction.nameKo}의 시작 위치가 유효하지 않아요.`);
+        return;
+      }
+
+      if (takenProvinces.has(provinceId)) {
+        socket.emit('errorMessage', '시작 위치가 겹치는 영웅이 있어요.');
+        return;
+      }
+
+      takenProvinces.add(provinceId);
+      startingProvinceByPlayerId[player.playerId] = provinceId;
+    }
+
     room.phase = 'in_game';
 
     const nowMs = Date.now();
-    const players = [...room.players.values()].map((p) => createInitialPlayerState(p.playerId, p.name));
+    const players = [...room.players.values()].map((p) => {
+      const faction = scenario.factions.find((f) => f.id === p.heroId);
+      const playerState = createInitialPlayerState(p.playerId, p.name);
+      if (faction) {
+        playerState.heroId = faction.id;
+        playerState.heroNameKo = faction.nameKo;
+      }
+      return playerState;
+    });
     const provinces = createInitialProvincesFromCities(citiesRows);
-    const state = createInitialGameState(players, nowMs, { provinces });
+    const state = createInitialGameState(players, nowMs, { provinces, startingProvinceByPlayerId });
 
     room.game = {
       state,

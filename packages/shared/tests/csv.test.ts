@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAdjacencyMap, parseAdjacencyCsv } from '../src/adjacency.js';
 import { parseCitiesCsv } from '../src/cities.js';
 import { loadGeneralsFromCsv, parseHeroesCsvRows } from '../src/generals.js';
+import { buildHeroLocationIndex, parseScenarioLocationsCsv } from '../src/locations.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../../');
@@ -40,5 +41,18 @@ describe('CSV loaders', () => {
     const map = buildAdjacencyMap(rows);
     expect(map.P01).toEqual(['P02', 'P12']);
     expect(map.P23).toContain('P24');
+  });
+
+  it('parses s1locations.csv and infers roaming province numbers', async () => {
+    const csv = await readPublicCsv('s1locations.csv');
+    const rows = parseScenarioLocationsCsv(csv);
+    expect(rows.length).toBeGreaterThan(0);
+
+    const noji = rows.find((row) => row.rulerKo === '노지심');
+    expect(noji?.provinceNumber).toBe(15);
+
+    const index = buildHeroLocationIndex(rows);
+    expect(index['송강']).toBe(10);
+    expect(index['노지심']).toBe(15);
   });
 });

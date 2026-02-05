@@ -20,19 +20,28 @@ export function createInitialPlayerState(id: PlayerId, name: string): PlayerStat
 export function createInitialGameState(
   players: PlayerState[],
   nowMs: number,
-  options?: { provinces?: Record<ProvinceId, ProvinceState> }
+  options?: { provinces?: Record<ProvinceId, ProvinceState>; startingProvinceByPlayerId?: Record<PlayerId, ProvinceId> }
 ): GameState {
   const timerEndsAtMs = nowMs + TURN_DURATION_MS;
   const playerMap: Record<PlayerId, PlayerState> = {};
   for (const p of players) playerMap[p.id] = p;
 
   const provinces = options?.provinces ?? createInitialProvinces();
-  // Assign one starting province per player (up to 4 players).
-  const sortedPlayers = [...players].sort((a, b) => a.id.localeCompare(b.id));
-  for (let i = 0; i < sortedPlayers.length; i++) {
-    const start = STARTING_PROVINCES[i];
-    if (!start) break;
-    provinces[start].ownerId = sortedPlayers[i].id;
+
+  if (options?.startingProvinceByPlayerId && Object.keys(options.startingProvinceByPlayerId).length > 0) {
+    for (const [playerId, provinceId] of Object.entries(options.startingProvinceByPlayerId)) {
+      const province = provinces[provinceId as ProvinceId];
+      if (!province || province.ownerId) continue;
+      province.ownerId = playerId as PlayerId;
+    }
+  } else {
+    // Assign one starting province per player (up to 4 players).
+    const sortedPlayers = [...players].sort((a, b) => a.id.localeCompare(b.id));
+    for (let i = 0; i < sortedPlayers.length; i++) {
+      const start = STARTING_PROVINCES[i];
+      if (!start) break;
+      provinces[start].ownerId = sortedPlayers[i].id;
+    }
   }
 
   return {

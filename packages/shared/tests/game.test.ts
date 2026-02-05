@@ -17,6 +17,19 @@ describe('game rules', () => {
     expect(state.provinces[STARTING_PROVINCES[1]].ownerId).toBe('b');
   });
 
+  it('assigns starting provinces by provided player mapping', () => {
+    const players = makePlayers(['p1', 'p2']);
+    const state = createInitialGameState(players, Date.now(), {
+      startingProvinceByPlayerId: {
+        p1: 'P20',
+        p2: 'P10'
+      }
+    });
+
+    expect(state.provinces.P20.ownerId).toBe('p1');
+    expect(state.provinces.P10.ownerId).toBe('p2');
+  });
+
   it('resolves simultaneous province claims deterministically', () => {
     const players = makePlayers(['p1', 'p2']);
     const state = createInitialGameState(players, Date.now());
