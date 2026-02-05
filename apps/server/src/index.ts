@@ -12,9 +12,18 @@ import type {
   RoomCode,
   RoomSnapshot,
   ServerToClientEvents,
+  ScenarioId,
   StrategyAction
 } from '@bk/shared';
-import { createInitialGameState, createInitialPlayerState, resolveStrategyTurn, TURN_DURATION_MS } from '@bk/shared';
+import {
+  createInitialGameState,
+  createInitialPlayerState,
+  DEFAULT_SCENARIO_ID,
+  PROVINCE_IDS,
+  SCENARIO_IDS,
+  resolveStrategyTurn,
+  TURN_DURATION_MS
+} from '@bk/shared';
 
 type ClientId = string;
 
@@ -30,6 +39,7 @@ type Room = {
   roomCode: RoomCode;
   hostPlayerId: ClientId;
   phase: 'lobby' | 'in_game' | 'ended';
+  scenarioId: ScenarioId;
   players: Map<ClientId, RoomPlayer>;
   game?: {
     state: GameState;
@@ -101,6 +111,7 @@ function getRoomSnapshot(room: Room): RoomSnapshot {
   return {
     roomCode: room.roomCode,
     phase: room.phase,
+    scenarioId: room.scenarioId,
     players,
     inGameTurnNumber: room.game?.state.turnNumber,
     timerEndsAtMs: room.game?.state.timerEndsAtMs
@@ -167,9 +178,7 @@ const JoinRoomPayload = z.object({ roomCode: z.string().min(4).max(12), name: z.
 const SubmitActionPayload = z.object({
   action: z.object({
     type: z.enum(['REST', 'DEVELOP', 'HUNT', 'EXPAND']),
-    targetProvinceId: z
-      .enum(['YUNZHOU', 'JEZHOU', 'DENGZHOU', 'XUZHOU', 'HENAN', 'JIANGZHOU', 'SHOUZHOU', 'QINGZHOU', 'KAIFENG'])
-      .optional()
+    targetProvinceId: z.enum(PROVINCE_IDS as [string, ...string[]]).optional()
   })
 });
 
@@ -197,6 +206,7 @@ io.on('connection', (socket) => {
       roomCode,
       hostPlayerId: clientId,
       phase: 'lobby',
+      scenarioId: DEFAULT_SCENARIO_ID,
       players: new Map<ClientId, RoomPlayer>()
     };
 
@@ -291,6 +301,19 @@ io.on('connection', (socket) => {
 
     player.ready = !player.ready;
     broadcastRoom(room);
+  });
+
+  socket.on('setScenario', (payload, cb) => {
+    const room = currentRoom();
+    if (!room || room.phase !== 'lobby') return cb?.({ ok: false, message: '게임 시작 전만 변경할 수 있어요.' });
+    if (room.hostPlayerId !== clientId) return cb?.({ ok: false, message: '방장만 변경할 수 있어요.' });
+
+    const parsed = z.object({ scenarioId: z.enum(SCENARIO_IDS as [string, ...string[]]) }).safeParse(payload);
+    if (!parsed.success) return cb?.({ ok: false, message: '요청이 올바르지 않습니다.' });
+
+    room.scenarioId = parsed.data.scenarioId as ScenarioId;
+    broadcastRoom(room);
+    cb?.({ ok: true });
   });
 
   socket.on('startGame', () => {

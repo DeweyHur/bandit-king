@@ -1,22 +1,85 @@
 export type RoomCode = string;
 export type PlayerId = string;
 
+export type ScenarioId = 'SCENARIO_1101' | 'SCENARIO_1103' | 'SCENARIO_1104' | 'SCENARIO_1105';
+
+export type FactionId = string;
+
+export type Faction = {
+  id: FactionId;
+  nameKo: string;
+  leaderNameKo: string;
+  playable: boolean;
+  provinceNumbers?: number[];
+  colorHex?: string;
+};
+
+export type Scenario = {
+  id: ScenarioId;
+  year: number;
+  titleKo: string;
+  factions: Faction[];
+};
+
 export type Phase = 'lobby' | 'in_game' | 'ended';
 
 export type ProvinceId =
-  | 'YUNZHOU'
-  | 'JEZHOU'
-  | 'DENGZHOU'
-  | 'XUZHOU'
-  | 'HENAN'
-  | 'JIANGZHOU'
-  | 'SHOUZHOU'
-  | 'QINGZHOU'
-  | 'KAIFENG';
+  | 'P01'
+  | 'P02'
+  | 'P03'
+  | 'P04'
+  | 'P05'
+  | 'P06'
+  | 'P07'
+  | 'P08'
+  | 'P09'
+  | 'P10'
+  | 'P11'
+  | 'P12'
+  | 'P13'
+  | 'P14'
+  | 'P15'
+  | 'P16'
+  | 'P17'
+  | 'P18'
+  | 'P19'
+  | 'P20'
+  | 'P21'
+  | 'P22'
+  | 'P23'
+  | 'P24'
+  | 'P25'
+  | 'P26'
+  | 'P27'
+  | 'P28'
+  | 'P29'
+  | 'P30'
+  | 'P31'
+  | 'P32'
+  | 'P33'
+  | 'P34'
+  | 'P35'
+  | 'P36'
+  | 'P37'
+  | 'P38'
+  | 'P39'
+  | 'P40'
+  | 'P41'
+  | 'P42'
+  | 'P43'
+  | 'P44'
+  | 'P45'
+  | 'P46'
+  | 'P47'
+  | 'P48';
 
 export type ProvinceState = {
   id: ProvinceId;
+  number: number;
   nameKo: string;
+  nameHan: string;
+  weaponShop: boolean;
+  shipyard: boolean;
   ownerId?: PlayerId;
 };
 
@@ -70,6 +133,7 @@ export type ClientToServerEvents = {
   joinRoom: (payload: { roomCode: RoomCode; name: string }, cb: (res: { ok: true } | { ok: false; message: string }) => void) => void;
   leaveRoom: (cb?: () => void) => void;
   toggleReady: () => void;
+  setScenario: (payload: { scenarioId: ScenarioId }, cb?: (res: { ok: true } | { ok: false; message: string }) => void) => void;
   startGame: () => void;
   submitStrategyAction: (payload: { action: StrategyAction }, cb: (res: { ok: true } | { ok: false; message: string }) => void) => void;
 };
@@ -85,6 +149,7 @@ export type RoomPlayerSnapshot = {
 export type RoomSnapshot = {
   roomCode: RoomCode;
   phase: Phase;
+  scenarioId: ScenarioId;
   players: RoomPlayerSnapshot[];
   inGameTurnNumber?: number;
   timerEndsAtMs?: number;

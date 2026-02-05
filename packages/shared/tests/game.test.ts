@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialGameState, createInitialPlayerState, resolveStrategyTurn } from '../src/game.js';
 import { mulberry32 } from '../src/rng.js';
+import { KAIFENG_PROVINCE_ID, PROVINCES, STARTING_PROVINCES } from '../src/map.js';
 import type { ProvinceId, StrategyAction } from '../src/types.js';
 
 function makePlayers(ids: string[]) {
@@ -12,8 +13,8 @@ describe('game rules', () => {
     const players = makePlayers(['b', 'a']);
     const state = createInitialGameState(players, Date.now());
 
-    expect(state.provinces.YUNZHOU.ownerId).toBe('a');
-    expect(state.provinces.JEZHOU.ownerId).toBe('b');
+    expect(state.provinces[STARTING_PROVINCES[0]].ownerId).toBe('a');
+    expect(state.provinces[STARTING_PROVINCES[1]].ownerId).toBe('b');
   });
 
   it('resolves simultaneous province claims deterministically', () => {
@@ -21,16 +22,17 @@ describe('game rules', () => {
     const state = createInitialGameState(players, Date.now());
     state.turnNumber = 1;
 
-    const action: StrategyAction = { type: 'EXPAND', targetProvinceId: 'QINGZHOU' };
+    const targetProvinceId = PROVINCES[5].id;
+    const action: StrategyAction = { type: 'EXPAND', targetProvinceId };
     const submitted = { p1: action, p2: action };
 
     const result = resolveStrategyTurn({ state, submitted, nowMs: Date.now() });
 
-    const seed = state.turnNumber * 7919 + 'QINGZHOU'.length * 17;
+    const seed = 1 * 7919 + targetProvinceId.length * 17;
     const rng = mulberry32(seed);
     const expectedWinner = Math.floor(rng() * 2) === 0 ? 'p1' : 'p2';
 
-    expect(result.state.provinces.QINGZHOU.ownerId).toBe(expectedWinner);
+    expect(result.state.provinces[targetProvinceId].ownerId).toBe(expectedWinner);
     expect(result.state.players[expectedWinner].popularity).toBe(5);
   });
 
@@ -41,7 +43,7 @@ describe('game rules', () => {
     state.players.p2.popularity = 100;
 
     const submitted = {
-      p1: { type: 'EXPAND', targetProvinceId: 'KAIFENG' } as StrategyAction,
+      p1: { type: 'EXPAND', targetProvinceId: KAIFENG_PROVINCE_ID } as StrategyAction,
       p2: { type: 'REST' } as StrategyAction
     };
 
@@ -59,8 +61,8 @@ describe('game rules', () => {
     state.players.p2.popularity = 255;
 
     const submitted = {
-      p1: { type: 'EXPAND', targetProvinceId: 'KAIFENG' } as StrategyAction,
-      p2: { type: 'EXPAND', targetProvinceId: 'KAIFENG' } as StrategyAction
+      p1: { type: 'EXPAND', targetProvinceId: KAIFENG_PROVINCE_ID } as StrategyAction,
+      p2: { type: 'EXPAND', targetProvinceId: KAIFENG_PROVINCE_ID } as StrategyAction
     };
 
     const result = resolveStrategyTurn({ state, submitted, nowMs: Date.now() });

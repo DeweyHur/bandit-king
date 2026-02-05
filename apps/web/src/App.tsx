@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { GameEvent, GameState, ProvinceId, RoomSnapshot, StrategyAction } from '@bk/shared';
+import { DEFAULT_SCENARIO_ID, KAIFENG_PROVINCE_ID, PROVINCES, SCENARIOS, STARTING_PROVINCES, getScenario } from '@bk/shared';
 import './App.css';
 import { createSocket } from './lib/socket';
 
@@ -27,6 +28,7 @@ function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [action, setAction] = useState<StrategyAction>({ type: 'REST' });
+  const scenario = useMemo(() => getScenario(room?.scenarioId ?? DEFAULT_SCENARIO_ID), [room?.scenarioId]);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 250);
@@ -204,6 +206,45 @@ function App() {
             </button>
           </div>
 
+          <div className="scenario">
+            <h3>시나리오</h3>
+            <div className="row">
+              <select
+                value={room.scenarioId}
+                onChange={(e) => socket.emit('setScenario', { scenarioId: e.target.value }, (res) => {
+                  if (!res.ok) setError(res.message);
+                })}
+                disabled={!isHost}
+              >
+                {SCENARIOS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.year}년 - {s.titleKo}
+                  </option>
+                ))}
+              </select>
+              {!isHost ? <span className="muted">방장만 변경 가능</span> : null}
+            </div>
+
+            <div className="scenario-list">
+              <div>
+                <div className="muted">플레이 가능</div>
+                <ul>
+                  {scenario.factions.filter((f) => f.playable).map((f) => (
+                    <li key={f.id}>{f.nameKo}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <div className="muted">플레이 불가</div>
+                <ul>
+                  {scenario.factions.filter((f) => !f.playable).map((f) => (
+                    <li key={f.id}>{f.nameKo}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+
           <h3>플레이어</h3>
           <ul className="list">
             {room.players.map((p) => (
@@ -247,7 +288,7 @@ function App() {
                 value={action.type}
                 onChange={(e) => {
                   const type = e.target.value as StrategyAction['type'];
-                  setAction(type === 'EXPAND' ? { type, targetProvinceId: 'YUNZHOU' } : { type });
+                  setAction(type === 'EXPAND' ? { type, targetProvinceId: STARTING_PROVINCES[0] } : { type });
                 }}
               >
                 <option value="REST">휴양</option>
@@ -258,16 +299,19 @@ function App() {
 
               {action.type === 'EXPAND' ? (
                 <select
-                  value={action.targetProvinceId ?? 'YUNZHOU'}
+                  value={action.targetProvinceId ?? STARTING_PROVINCES[0]}
                   onChange={(e) => setAction({ type: 'EXPAND', targetProvinceId: e.target.value as ProvinceId })}
                 >
-                  {Object.values(game.provinces).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.nameKo}
-                      {p.id === 'KAIFENG' ? ' (인기도 250+ 필요)' : ''}
-                      {p.ownerId ? ` - 점령됨` : ' - 중립'}
-                    </option>
-                  ))}
+                  {PROVINCES.map((p) => {
+                    const province = game.provinces[p.id];
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.number}. {p.nameKo}
+                        {p.id === KAIFENG_PROVINCE_ID ? ' (인기도 250+ 필요)' : ''}
+                        {province?.ownerId ? ` - 점령됨` : ' - 중립'}
+                      </option>
+                    );
+                  })}
                 </select>
               ) : null}
 
@@ -309,6 +353,55 @@ function App() {
                   <code>{JSON.stringify(e)}</code>
                 </li>
               ))}
+            </ul>
+          </section>
+
+          <section className="card">
+            <h3>지도 (부주 48)</h3>
+            <div className="map-image">
+              <img src="/map.jpg" alt="수호전 부주 지도" />
+            </div>
+            <div className="legend">
+              <span className="badge weapon">무기점</span>
+              <span className="badge ship">조선소</span>
+              <span className="badge both">무기점+조선소</span>
+            </div>
+            <ul className="map-list">
+              {PROVINCES.map((p) => {
+                const province = game.provinces[p.id];
+                const status = province?.ownerId ? '점령됨' : '중립';
+                const shopClass = p.weaponShop && p.shipyard ? 'both' : p.weaponShop ? 'weapon' : p.shipyard ? 'ship' : 'none';
+                const scenarioOwner = scenario.factions.find((f) => f.provinceNumbers?.includes(p.number));
+                const ownerColor = scenarioOwner?.colorHex;
+                return (
+                  <li
+                    key={p.id}
+                    className="map-item"
+                    style={{
+                      borderColor: ownerColor ?? undefined,
+                      background: ownerColor ? `${ownerColor}1f` : undefined
+                    }}
+                  >
+                    <div className="map-title">
+                      <span className="map-number">{p.number}</span>
+                      <span className="map-name">{p.nameKo}</span>
+                      <span className="map-han">{p.nameHan}</span>
+                      {p.id === KAIFENG_PROVINCE_ID ? <span className="map-note">인기도 250+</span> : null}
+                    </div>
+                    <div className="map-meta">
+                      <span className={`badge ${shopClass}`}>{shopClass === 'none' ? '시설 없음' : shopClass === 'both' ? '무기+조선' : p.weaponShop ? '무기점' : '조선소'}</span>
+                      {scenarioOwner ? (
+                        <span className="pill" style={{ borderColor: ownerColor, color: ownerColor }}>
+                          {scenarioOwner.nameKo}
+                        </span>
+                      ) : (
+                        <span className="pill muted">시나리오 미지정</span>
+                      )}
+                      <span className={province?.ownerId ? 'pill ready' : 'pill'}>{status}</span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         </main>

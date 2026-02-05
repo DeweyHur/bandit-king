@@ -1,6 +1,6 @@
 import type { GameEvent, GameState, PlayerId, PlayerState, StrategyAction } from './types.js';
 import type { ProvinceId } from './types.js';
-import { createInitialProvinces, STARTING_PROVINCES } from './map.js';
+import { createInitialProvinces, KAIFENG_PROVINCE_ID, PROVINCES, STARTING_PROVINCES } from './map.js';
 import { mulberry32 } from './rng.js';
 
 export const TURN_DURATION_MS = 30_000;
@@ -56,17 +56,10 @@ export function resolveStrategyTurn(params: {
   const playerIds = Object.keys(state.players).sort();
 
   // Collect expand intents first (so we can resolve simultaneous claims).
-  const expandClaims: Record<ProvinceId, PlayerId[]> = {
-    YUNZHOU: [],
-    JEZHOU: [],
-    DENGZHOU: [],
-    XUZHOU: [],
-    HENAN: [],
-    JIANGZHOU: [],
-    SHOUZHOU: [],
-    QINGZHOU: [],
-    KAIFENG: []
-  };
+  const expandClaims = Object.fromEntries(PROVINCES.map((p) => [p.id, [] as PlayerId[]])) as Record<
+    ProvinceId,
+    PlayerId[]
+  >;
 
   for (const playerId of playerIds) {
     const player = state.players[playerId];
@@ -111,7 +104,7 @@ export function resolveStrategyTurn(params: {
         break;
       }
       case 'EXPAND': {
-        const target = action.targetProvinceId ?? 'YUNZHOU';
+        const target = action.targetProvinceId ?? STARTING_PROVINCES[0];
 
         // Expansion consumes resources.
         const costGold = 5;
@@ -143,7 +136,7 @@ export function resolveStrategyTurn(params: {
       const claimants = expandClaims[provinceId];
       if (!claimants || claimants.length === 0) continue;
 
-      if (provinceId === 'KAIFENG') {
+      if (provinceId === KAIFENG_PROVINCE_ID) {
         // Need decree (popularity >= 250) to defeat Kaifeng.
         const eligible = claimants.filter((pid) => state.players[pid]?.popularity >= 250);
         if (eligible.length === 0) continue;
